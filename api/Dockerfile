@@ -1,16 +1,28 @@
-# Lab 10 — backend Dockerfile. Author this file.
-#
-# TODO: choose a slim Python base image so the runtime is small.
-# TODO: order layers so dependency install is cached between rebuilds
-#       (install requirements before copying the rest of the source).
-# TODO: install the spaCy English model needed by /extract.
-# TODO: expose the FastAPI port and start uvicorn against `api.main:app`
-#       with the build context set to the repo root (NOT `cd api &&
-#       uvicorn main:app`). The starter uses package-relative imports
-#       (`from .models import Entity`), which require uvicorn to load the
-#       package as `api.*` — running `uvicorn main:app` from inside the
-#       `api/` directory breaks these imports with `ImportError:
-#       attempted relative import with no known parent package`.
-#
-# See lab-guide.md "Containerization" section for the constraints the
-# autograder will check.
+# Lab 10 — backend Dockerfile.
+# Build context must be the repository root:
+# docker build -t m10-api -f api/Dockerfile .
+
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1
+ENV PIP_NO_CACHE_DIR=1
+
+WORKDIR /app
+
+# Install Python dependencies first so Docker can cache this layer.
+COPY api/requirements.txt /app/api/requirements.txt
+
+RUN python -m pip install --upgrade pip \
+    && pip install -r /app/api/requirements.txt
+
+# Install the spaCy English model required by /extract.
+# Direct wheel install avoids downloader URL issues.
+RUN pip install https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.7.1/en_core_web_sm-3.7.1-py3-none-any.whl
+
+# Copy the backend package after dependencies.
+COPY api /app/api
+
+EXPOSE 8000
+
+CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
