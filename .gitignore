@@ -9,3 +9,6 @@ node_modules/
 .next/
 playwright-report/
 test-results/
+
+venv/
+.venv/

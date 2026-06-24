@@ -1,27 +1,131 @@
 import { useState } from "react";
 
-// TODO: import { ExtractResponse } from "../lib/types" once you declare it.
+import type { ExtractResponse } from "../lib/types";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
+function formatErrorDetail(detail: unknown): string {
+  if (typeof detail === "string") {
+    return detail;
+  }
+
+  if (Array.isArray(detail)) {
+    return detail
+      .map((item) => {
+        if (typeof item === "object" && item !== null && "msg" in item) {
+          return String((item as { msg: unknown }).msg);
+        }
+
+        return JSON.stringify(item);
+      })
+      .join("; ");
+  }
+
+  if (typeof detail === "object" && detail !== null) {
+    return JSON.stringify(detail);
+  }
+
+  return "Something went wrong.";
+}
+
 export default function ExtractPage() {
   const [text, setText] = useState("");
-  // TODO: track the result as ExtractResponse | null and an error state.
+  const [result, setResult] = useState<ExtractResponse | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
   async function submit() {
-    // TODO:
-    // 1. POST to `${API_URL}/extract` with JSON body { text }.
-    // 2. Handle 422 (validation) and 503 (backend not ready) distinctly.
-    // 3. Parse the response and put it on state.
+    setLoading(true);
+    setError("");
+    setResult(null);
+
+    try {
+      const response = await fetch(`${API_URL}/extract`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ text }),
+      });
+
+      if (response.status === 422) {
+        const payload = await response.json();
+        setError(formatErrorDetail(payload.detail));
+        return;
+      }
+
+      if (response.status === 503) {
+        setError("The backend is starting up — please try again in a moment.");
+        return;
+      }
+
+      if (!response.ok) {
+        setError(`Request failed with status ${response.status}.`);
+        return;
+      }
+
+      const data = (await response.json()) as ExtractResponse;
+      setResult(data);
+    } catch {
+      setError("Could not reach the backend.");
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
     <main>
       <h1>Extract — Named Entity Recognition</h1>
-      <textarea value={text} onChange={(e) => setText(e.target.value)} />
-      <button onClick={submit} disabled={!text}>Extract</button>
-      {/* TODO: render entity spans with `data-testid="entity-span"` so
-                Playwright can find them. */}
+
+      <p>
+        Enter recipe-domain or general English text, then extract named entities
+        using the FastAPI NLP endpoint.
+      </p>
+
+      <textarea
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        rows={8}
+        placeholder="Example: Gordon Ramsay cooked Italian pasta in London."
+      />
+
+      <div>
+        <button onClick={submit} disabled={!text || loading}>
+          {loading ? "Extracting..." : "Extract"}
+        </button>
+      </div>
+
+      {error && (
+        <section role="alert">
+          <h2>Error</h2>
+          <p>{error}</p>
+        </section>
+      )}
+
+      {result && (
+        <section>
+          <h2>Entities</h2>
+
+          {result.entities.length === 0 ? (
+            <p>No entities found.</p>
+          ) : (
+            <ul>
+              {result.entities.map((entity, index) => (
+                <li
+                  key={`${entity.text}-${entity.start}-${entity.end}-${index}`}
+                  data-testid="entity-span"
+                >
+                  <strong>{entity.text}</strong>{" "}
+                  <span>({entity.label})</span>{" "}
+                  <small>
+                    start={entity.start}, end={entity.end}
+                  </small>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
     </main>
   );
 }
